@@ -1,0 +1,1 @@
+# AtliQ-Hardwares-Management-Insights-Using-MYSQL

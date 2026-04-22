@@ -1,0 +1,142 @@
+Q1) As a product owner. I want to generate a report of individual product sales (aggregated on a monthly basis at the product code level) for croma india customer for FY = 2021 so that I can track individual product sales and run further product analytics on it in excel.
+
+The report should have the following fields :
+1. Month
+2. Product Name
+3. Variant
+4. Sold Quantity
+5. Gross price per item
+6. Gross Price Total
+
+Solution : select 
+	s.date, p.product, p.variant, s.sold_quantity, g.gross_price,
+    round(s.sold_quantity*g.gross_price,2) as gross_price_total
+from fact_sales_monthly s
+join dim_product p
+on s.product_code = p.product_code
+join fact_gross_price g
+on s.product_code = g.product_code and get_fiscal_year(s.date)=g.fiscal_year
+where customer_code = 90002002 and 
+get_fiscal_year(date)=2021
+limit 10000;
+
+--> My Top 5 Products Categories for croma India in FY=2021 are :
+
+Keyboard	: ₹ 37,79,719.87
+Personal Laptop	: ₹ 31,98,942.70
+Business Laptop	: ₹ 30,64,959.34
+Mouse	        : ₹ 28,22,770.99
+Processors	: ₹ 27,23,872.52
+
+
+===================================================================================================================================================
+
+Q2) As a product owner. I need an aggregate monthly gross sales report for croma india customer so that I can track how much sales this particular customer is generating for AtliQ and manage our relationships accordingly.
+
+The report should have the following fields :
+1. Month 
+2. Total gross sales to croma india in this month
+
+Solution : select 
+	s.date,
+    sum(s.sold_quantity*g.gross_price) as total_gross_sales
+from fact_sales_monthly s
+join fact_gross_price g
+on s.product_code = g.product_code and g.fiscal_year = get_fiscal_year(s.date)
+where customer_code=90002002
+group by s.date;
+
+--> By this analysis we can see that our peak monthly sales are From September to December as in india this is the peak festival time :
+
+Dec:	₹ 2,60,03,729.05
+Oct:	₹ 1,87,13,418.01
+Sep:	₹ 1,47,63,737.87
+
+
+===================================================================================================================================================
+
+Q3) Create a store procedure that can determine the market badge based on the following logic,
+	If total sold quantity > 5 million that market is considered gold else it is silver
+
+My input will be :
+1. Market
+2. Fiscal Year
+Output :
+1. Market Badge
+
+Solution : CREATE DEFINER=`root`@`localhost` PROCEDURE `get_market_badge`(
+	IN in_market varchar(45), 
+    IN in_fiscal_year year,
+    OUT out_badge varchar(45)
+)
+BEGIN
+	declare qty int default 0;
+    
+	select 
+	sum(s.sold_quantity) into qty
+from fact_sales_monthly s
+join dim_customer c
+on s.customer_code = c.customer_code
+where 
+	get_fiscal_year(s.date)=in_fiscal_year and 
+	c.market=in_market
+group by c.market;
+
+# determine market badge
+	if qty > 5000000 then
+		set out_badge = "Gold";
+    else 
+		set out_badge = "Silver";
+    end if;
+END
+
+===================================================================================================================================================
+
+4) As a product owner, I want a report for top markets, products, customers by net sales for a given financial year
+	we will probably write store procedure for this as we will need this report going forward as well
+
+1. Report for top markets
+
+Solution : select 
+	market,
+    round(sum(net_sales)/1000000,2) as net_sales_mln
+from net_sales
+where fiscal_year=2021
+group by market
+order by net_sales_mln desc
+limit 5
+
+===================================================================================================================================================
+
+5) As a product owner, I need an aggregate forecast accuracy report for all the customers for a given fiscal year so that I can track the accuracy of the forecast we make for these customers 
+The report should have following fields :
+1. customer code, name, market
+2. Total sold Quantity
+3. Total forecast quantity
+4. Net Eror
+5. Absolute Error
+6. Forecast accucracy %
+
+Solution : with forecast_err_table as(
+select 
+	s.customer_code,
+	sum(s.sold_quantity) as total_sold_qty,
+    sum(s.forecast_quantity) as total_forecast_qty,
+    sum((forecast_quantity-sold_quantity)) as net_err,
+    sum((forecast_quantity-sold_quantity))*100/sum(forecast_quantity) as net_err_pct,
+    sum(abs(forecast_quantity-sold_quantity)) as abs_err,
+    sum(abs(forecast_quantity-sold_quantity))*100/sum(forecast_quantity) as abs_err_pct
+from fact_act_est s
+where s.fiscal_year=2021
+group by customer_code
+)
+select 
+	e.*,
+    c.customer,
+    c.market,
+    if(abs_err_pct > 100, 0, 100-abs_err_pct) as forecast_accuracy
+from forecast_err_table e
+join dim_customer c
+using (customer_code)
+order by forecast_accuracy desc
+
